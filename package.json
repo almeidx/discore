@@ -46,27 +46,27 @@
 		"test": "node --test './test/**/*.test.ts'"
 	},
 	"devDependencies": {
-		"@discordjs/collection": "3.0.0-dev.1796299384-321636e9d",
-		"@discordjs/core": "3.0.0-dev.1796299384-321636e9d",
-		"@discordjs/rest": "3.0.0-dev.1796299384-321636e9d",
-		"@discordjs/ws": "3.0.0-dev.1796299384-321636e9d",
+		"@discordjs/collection": "3.0.0-dev.1796515307-1b0ed9914",
+		"@discordjs/core": "3.0.0-dev.1796515307-1b0ed9914",
+		"@discordjs/rest": "3.0.0-dev.1796515307-1b0ed9914",
+		"@discordjs/ws": "3.0.0-dev.1796515307-1b0ed9914",
 		"discord-api-types": "^0.38.62",
 		"husky": "^9.1.7",
-		"oxfmt": "^0.81.0",
-		"oxlint": "^1.96.0",
+		"oxfmt": "^0.82.0",
+		"oxlint": "^1.97.0",
 		"publint": "^0.3.25",
-		"tsdown": "^0.23.8",
+		"tsdown": "^0.23.9",
 		"typescript": "^7.0.2"
 	},
 	"peerDependencies": {
-		"@discordjs/collection": ">=3.0.0-dev.1796299384-321636e9d",
+		"@discordjs/collection": ">=3.0.0-dev.1796515307-1b0ed9914",
 		"@discordjs/core": ">=3.0.0-dev.1796299384-321636e9d",
-		"@discordjs/rest": ">=3.0.0-dev.1795564932-32f16f4b6",
-		"@discordjs/ws": ">=3.0.0-dev.1794916903-ebef4a086",
+		"@discordjs/rest": ">=3.0.0-dev.1796515307-1b0ed9914",
+		"@discordjs/ws": ">=3.0.0-dev.1796515307-1b0ed9914",
 		"discord-api-types": ">=0.38.62"
 	},
 	"engines": {
 		"node": ">=22"
 	},
-	"packageManager": "pnpm@12.26.0"
+	"packageManager": "pnpm@12.29.0"
 }
