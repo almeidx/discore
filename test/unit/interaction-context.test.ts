@@ -138,6 +138,29 @@ describe("interaction response state", () => {
 		assert.strictEqual(api.interactions.followUp.mock.callCount(), 0);
 	});
 
+	it("is deferred while the deferral is in flight and unacknowledged again once it fails", async () => {
+		const { ctx, api } = await commandContext();
+		const request = Promise.withResolvers<undefined>();
+		api.interactions.defer.mock.mockImplementationOnce(() => request.promise);
+
+		const deferral = ctx.defer();
+		assert.strictEqual(ctx.replied, true);
+		assert.strictEqual(ctx.deferred, true);
+
+		await ctx.reply({ content: "during" });
+		assert.strictEqual(api.interactions.followUp.mock.callCount(), 1);
+
+		request.reject(new Error("network"));
+		await assert.rejects(deferral, { message: "network" });
+		assert.strictEqual(ctx.replied, false);
+		assert.strictEqual(ctx.deferred, false);
+
+		await ctx.reply({ content: "after" });
+		assert.strictEqual(api.interactions.reply.mock.callCount(), 1);
+		assert.strictEqual(ctx.replied, true);
+		assert.strictEqual(ctx.deferred, false);
+	});
+
 	it("defer sends the deferral without options by default", async () => {
 		const { ctx, api, interaction } = await commandContext();
 
@@ -227,6 +250,19 @@ describe("initial-response-only methods", () => {
 				message: `Interaction was already acknowledged; ${name}() must be the first response`,
 			});
 			assert.strictEqual(api.interactions[endpoint].mock.callCount(), 0);
+		});
+
+		it(`${name} rejects without calling the API once the interaction was deferred`, async () => {
+			const { ctx, api } = await buttonContext();
+			await ctx.defer();
+			const callsBefore = api.interactions[endpoint].mock.callCount();
+
+			await assert.rejects(send(ctx), {
+				message: `Interaction was already acknowledged; ${name}() must be the first response`,
+			});
+			assert.strictEqual(api.interactions[endpoint].mock.callCount(), callsBefore);
+			assert.strictEqual(ctx.replied, true);
+			assert.strictEqual(ctx.deferred, true);
 		});
 
 		it(`${name} rolls back the response state when the API call fails`, async () => {
