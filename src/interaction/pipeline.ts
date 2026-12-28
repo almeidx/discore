@@ -47,13 +47,13 @@ export async function runInteraction<TContext extends AnyInteractionContext>(
 	if (hooks.beforeInteraction && (await hooks.beforeInteraction(ctx)) === false) return;
 
 	const innermostFirst = layers.toReversed();
-	let handlerRan = false;
+	let startedLayers: typeof layers = [];
 
 	try {
 		for (const layer of layers) {
 			if (layer?.before && (await layer.before(ctx)) === false) return;
 		}
-		handlerRan = true;
+		startedLayers = innermostFirst;
 		await handler();
 	} catch (error) {
 		for (const layer of innermostFirst) {
@@ -67,9 +67,7 @@ export async function runInteraction<TContext extends AnyInteractionContext>(
 		}
 		throw error;
 	} finally {
-		if (handlerRan) {
-			for (const layer of innermostFirst) await layer?.after?.(ctx);
-		}
+		for (const layer of startedLayers) await layer?.after?.(ctx);
 		await hooks.afterInteraction?.(ctx);
 	}
 }
