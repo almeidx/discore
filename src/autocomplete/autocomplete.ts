@@ -51,7 +51,8 @@ export function matchesAutocomplete(def: AutocompleteDefinition, ctx: Autocomple
 
 export interface ManagedAutocompleteContext {
 	context: AutocompleteContext;
-	hasResponded(): boolean;
+	/** Sends an empty response unless one succeeds, waiting for any that are in flight. */
+	ensureResponse(): Promise<void>;
 }
 
 export function createAutocompleteContext(
@@ -73,7 +74,21 @@ export function createAutocompleteContext(
 		throw new Error("No focused option found in autocomplete interaction");
 	}
 
-	let responded = false;
+	const requests: Promise<unknown>[] = [];
+
+	async function ensureResponse(): Promise<void> {
+		let awaited = 0;
+		while (awaited < requests.length) {
+			awaited = requests.length;
+			try {
+				await Promise.any(requests);
+				return;
+			} catch {
+				// all of them failed, but more may have been sent in the meantime
+			}
+		}
+		await context.respond([]);
+	}
 
 	const context: AutocompleteContext = {
 		...createBaseContext(bot),
@@ -84,15 +99,11 @@ export function createAutocompleteContext(
 		subcommandGroup,
 
 		async respond(choices: APIApplicationCommandOptionChoice[]): Promise<void> {
-			await bot.api.interactions.createAutocompleteResponse(interaction.id, interaction.token, { choices });
-			responded = true;
+			const request = bot.api.interactions.createAutocompleteResponse(interaction.id, interaction.token, { choices });
+			requests.push(request);
+			await request;
 		},
 	};
 
-	return {
-		context,
-		hasResponded() {
-			return responded;
-		},
-	};
+	return { context, ensureResponse };
 }

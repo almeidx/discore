@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
 	ApplicationCommandOptionType,
 	type APIApplicationCommandAutocompleteInteraction,
 	type APIApplicationCommandInteractionDataStringOption,
 	type APIApplicationCommandInteractionDataSubcommandOption,
+	type APIApplicationCommandOptionChoice,
 	type InteractionType,
 } from "discord-api-types/v10";
 import { defineAutocomplete, type AutocompleteContext, type AutocompleteDefinition } from "../../src/index.ts";
@@ -49,6 +51,37 @@ function throwingHandler(error: Error) {
 	return () => {
 		throw error;
 	};
+}
+
+function choices(name: string): APIApplicationCommandOptionChoice[] {
+	return [{ name, value: name }];
+}
+
+/** Creates a bot whose non-empty autocomplete responses stay in flight until settled through `requests`. */
+function createDeferredBot(handler: AutocompleteDefinition["handler"]) {
+	const requests: PromiseWithResolvers<void>[] = [];
+	let inFlight = 0;
+	let inFlightAtFallback: number | undefined;
+	const { api, interact } = createTestBot({
+		interactions: [defineAutocomplete({ command: "search", option: "query", handler })],
+	});
+	const { mock: spy } = api.interactions.createAutocompleteResponse;
+	const sent = () => spy.calls.map((call) => (call.arguments[2] as { choices: unknown[] }).choices);
+	spy.mockImplementation(async (_id, _token, body) => {
+		if ((body as { choices: unknown[] }).choices.length === 0) {
+			inFlightAtFallback = inFlight;
+			return;
+		}
+		const request = Promise.withResolvers<void>();
+		requests.push(request);
+		inFlight++;
+		try {
+			await request.promise;
+		} finally {
+			inFlight--;
+		}
+	});
+	return { interact, requests, sent, inFlightAtFallback: () => inFlightAtFallback };
 }
 
 describe("autocomplete", () => {
@@ -230,16 +263,176 @@ describe("autocomplete", () => {
 			});
 		});
 
-		it("rethrows the handler error when the empty response fails", async () => {
+		it("sends the empty response after an awaited response failed", async () => {
+			const error = new Error("boom");
+			const { interact, sent, requests } = createDeferredBot(async (ctx) => {
+				await ctx.respond(choices("a")).catch(() => {});
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[0]!.reject(new Error("response failed"));
+			await settled;
+
+			assert.deepStrictEqual(sent(), [choices("a"), []]);
+		});
+
+		it("skips the empty response when a later response fails after one succeeded", async () => {
+			const error = new Error("boom");
+			const { interact, sent, requests } = createDeferredBot(async (ctx) => {
+				await ctx.respond(choices("a"));
+				await ctx.respond(choices("b")).catch(() => {});
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[0]!.resolve();
+			await setImmediate();
+			requests[1]!.reject(new Error("response failed"));
+			await settled;
+
+			assert.deepStrictEqual(sent(), [choices("a"), choices("b")]);
+		});
+
+		it("skips the empty response when a response in flight at the throw succeeds", async () => {
+			const error = new Error("boom");
+			const { interact, sent, requests } = createDeferredBot((ctx) => {
+				void ctx.respond(choices("a"));
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[0]!.resolve();
+			await settled;
+
+			assert.deepStrictEqual(sent(), [choices("a")]);
+		});
+
+		for (const names of [["a"], ["a", "b"]]) {
+			it(`sends one empty response only after all responses in flight at the throw have failed (${names.length})`, async () => {
+				const error = new Error("boom");
+				const apiError = new Error("response failed");
+				let responses: Promise<void>[] = [];
+				const { interact, sent, requests } = createDeferredBot((ctx) => {
+					responses = names.map((name) => ctx.respond(choices(name)));
+					throw error;
+				});
+
+				const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+				await setImmediate();
+				for (const [i, response] of responses.entries()) {
+					assert.deepStrictEqual(sent(), names.map(choices));
+					requests[i]!.reject(apiError);
+					await assert.rejects(response, (thrown) => thrown === apiError);
+					await setImmediate();
+				}
+				await settled;
+
+				assert.deepStrictEqual(sent(), [...names.map(choices), []]);
+			});
+		}
+
+		it("skips the empty response when one of several overlapping responses succeeds", async () => {
+			const error = new Error("boom");
+			const { interact, sent, requests } = createDeferredBot((ctx) => {
+				ctx.respond(choices("a")).catch(() => {});
+				void ctx.respond(choices("b"));
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[0]!.reject(new Error("response failed"));
+			await setImmediate();
+			requests[1]!.resolve();
+			await settled;
+
+			assert.deepStrictEqual(sent(), [choices("a"), choices("b")]);
+		});
+
+		it("stops waiting once a response succeeds while another is still in flight", async () => {
+			const error = new Error("boom");
+			const { interact, sent, requests } = createDeferredBot((ctx) => {
+				void ctx.respond(choices("a"));
+				void ctx.respond(choices("b"));
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[1]!.resolve();
+
+			assert.notStrictEqual(await Promise.race([settled, setImmediate("still waiting")]), "still waiting");
+			assert.deepStrictEqual(sent(), [choices("a"), choices("b")]);
+		});
+
+		it("keeps waiting for responses sent while waiting for earlier ones", async () => {
+			const error = new Error("boom");
+			let context: AutocompleteContext | undefined;
+			const { interact, sent, requests } = createDeferredBot((ctx) => {
+				context = ctx;
+				ctx.respond(choices("a")).catch(() => {});
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			for (const [i, name] of ["b", "c"].entries()) {
+				context!.respond(choices(name)).catch(() => {});
+				requests[i]!.reject(new Error("response failed"));
+				await setImmediate();
+			}
+			requests[2]!.resolve();
+			await settled;
+
+			assert.deepStrictEqual(sent(), ["a", "b", "c"].map(choices));
+		});
+
+		it("never sends the empty response while a retry is in flight", async () => {
+			const error = new Error("boom");
+			const { interact, requests, inFlightAtFallback } = createDeferredBot((ctx) => {
+				const send = async (name: string) => {
+					await ctx.respond(choices(name));
+				};
+				void send("a").catch(() => send("b"));
+				throw error;
+			});
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			await setImmediate();
+			requests[0]!.reject(new Error("response failed"));
+			await setImmediate();
+			requests[1]!.resolve();
+			await settled;
+
+			assert.ok(!inFlightAtFallback());
+		});
+
+		it("sends the empty response within the dispatch call when nothing was sent", async () => {
+			const error = new Error("boom");
+			const { interact, sent } = createDeferredBot(throwingHandler(error));
+
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			assert.deepStrictEqual(sent(), [[]]);
+			await settled;
+		});
+
+		it("rethrows the handler error once the empty response has failed", async () => {
 			const error = new Error("boom");
 			const { api, interact } = createTestBot({
 				interactions: [defineAutocomplete({ command: "search", option: "query", handler: throwingHandler(error) })],
 			});
-			api.interactions.createAutocompleteResponse.mock.mockImplementation(async () => {
-				throw new Error("response failed");
-			});
+			const request = Promise.withResolvers<void>();
+			api.interactions.createAutocompleteResponse.mock.mockImplementation(() => request.promise);
 
-			await assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			const settled = assert.rejects(interact(autocompleteAt("search")), (thrown) => thrown === error);
+			assert.strictEqual(await Promise.race([settled, setImmediate("still waiting")]), "still waiting");
+			request.reject(new Error("response failed"));
+			await settled;
+
 			assert.strictEqual(api.interactions.createAutocompleteResponse.mock.callCount(), 1);
 		});
 
