@@ -37,11 +37,13 @@ export function createComponentContext(
 		params,
 
 		async update(data: CreateInteractionUpdateMessageResponseOptions): Promise<void> {
-			await acknowledge("update", false, () => api.interactions.updateMessage(interaction.id, interaction.token, data));
+			await acknowledge("update", "responded", () =>
+				api.interactions.updateMessage(interaction.id, interaction.token, data),
+			);
 		},
 
 		async deferUpdate(): Promise<void> {
-			await acknowledge("deferUpdate", true, () =>
+			await acknowledge("deferUpdate", "deferred", () =>
 				api.interactions.deferMessageUpdate(interaction.id, interaction.token),
 			);
 		},

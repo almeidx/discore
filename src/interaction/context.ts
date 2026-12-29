@@ -30,11 +30,17 @@ export interface InteractionContext extends BaseContext {
 	showModal(data: CreateModalResponseOptions): Promise<void>;
 }
 
+type ResponseState = "unacknowledged" | "responded" | "deferred";
+
 /**
- * Sends the interaction's initial response. Throws if the interaction was already acknowledged;
- * the acknowledged state is rolled back if the request fails.
+ * Sends the interaction's initial response, entering `state` before the request is sent. Throws if
+ * the interaction was already acknowledged; rolls back to unacknowledged if the request fails.
  */
-export type Acknowledge = <T>(method: string, deferred: boolean, send: () => Promise<T>) => Promise<T>;
+export type Acknowledge = <T>(
+	method: string,
+	state: Exclude<ResponseState, "unacknowledged">,
+	send: () => Promise<T>,
+) => Promise<T>;
 
 export interface ManagedInteractionContext {
 	context: InteractionContext;
@@ -43,20 +49,17 @@ export interface ManagedInteractionContext {
 
 export function createInteractionContext(bot: Bot, interaction: APIInteraction): ManagedInteractionContext {
 	const { api } = bot;
-	let replied = false;
-	let deferred = false;
+	let responseState: ResponseState = "unacknowledged";
 
-	const acknowledge: Acknowledge = async (method, defers, send) => {
-		if (replied) {
+	const acknowledge: Acknowledge = async (method, state, send) => {
+		if (responseState !== "unacknowledged") {
 			throw new Error(`Interaction was already acknowledged; ${method}() must be the first response`);
 		}
-		replied = true;
-		deferred = defers;
+		responseState = state;
 		try {
 			return await send();
 		} catch (error) {
-			replied = false;
-			deferred = false;
+			responseState = "unacknowledged";
 			throw error;
 		}
 	};
@@ -67,7 +70,7 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 	async function defer(data?: CreateInteractionDeferResponseOptions & { with_response?: false }): Promise<undefined>;
 	async function defer(data?: CreateInteractionDeferResponseOptions): Promise<InteractionCallbackResponse | undefined>;
 	async function defer(data?: CreateInteractionDeferResponseOptions): Promise<InteractionCallbackResponse | undefined> {
-		return acknowledge("defer", true, () => api.interactions.defer(interaction.id, interaction.token, data));
+		return acknowledge("defer", "deferred", () => api.interactions.defer(interaction.id, interaction.token, data));
 	}
 
 	const context: InteractionContext = {
@@ -75,19 +78,19 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 		interaction,
 
 		get replied() {
-			return replied;
+			return responseState !== "unacknowledged";
 		},
 
 		get deferred() {
-			return deferred;
+			return responseState === "deferred";
 		},
 
 		async reply(data: CreateInteractionResponseOptions): Promise<void> {
-			if (replied) {
+			if (responseState !== "unacknowledged") {
 				await api.interactions.followUp(interaction.application_id, interaction.token, data);
 				return;
 			}
-			await acknowledge("reply", false, () => api.interactions.reply(interaction.id, interaction.token, data));
+			await acknowledge("reply", "responded", () => api.interactions.reply(interaction.id, interaction.token, data));
 		},
 
 		defer,
@@ -109,7 +112,7 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 		},
 
 		async showModal(data: CreateModalResponseOptions): Promise<void> {
-			await acknowledge("showModal", false, () =>
+			await acknowledge("showModal", "responded", () =>
 				api.interactions.createModal(interaction.id, interaction.token, data),
 			);
 		},
