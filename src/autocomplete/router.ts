@@ -25,19 +25,11 @@ export function createAutocompleteRouter(config: { bot: Bot; hooks: GlobalHooks 
 		},
 
 		async handle(interaction) {
-			const { context: ctx, hasResponded } = createAutocompleteContext(bot, interaction);
+			const { context: ctx, ensureResponse } = createAutocompleteContext(bot, interaction);
 			const def = definitions.find((candidate) => matchesAutocomplete(candidate, ctx));
 			if (!def) return;
 
-			await runInteraction(
-				ctx,
-				hooks,
-				[def.hooks],
-				() => def.handler(ctx),
-				async () => {
-					if (!hasResponded()) await ctx.respond([]);
-				},
-			);
+			await runInteraction(ctx, hooks, [def.hooks], () => def.handler(ctx), ensureResponse);
 		},
 	};
 }
