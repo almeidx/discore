@@ -23,17 +23,22 @@ export async function hasRequiredBotPermissions(
 	const missing = required & ~BigInt(granted);
 	if (!missing) return true;
 
-	let handledByHook = false;
-	let bypass = false;
+	let outcome: "unhandled" | "blocked" | "bypassed" = "unhandled";
 	for (const layer of layers) {
 		if (!layer?.onMissingBotPermissions) continue;
-		handledByHook = true;
-		if ((await layer.onMissingBotPermissions(ctx, missing)) === true) bypass = true;
+		if ((await layer.onMissingBotPermissions(ctx, missing)) === true) outcome = "bypassed";
+		else if (outcome === "unhandled") outcome = "blocked";
 	}
 
-	if (bypass) return true;
-	if (!handledByHook && response != null) {
-		await ctx.reply(typeof response === "function" ? response(ctx, missing) : response);
+	switch (outcome) {
+		case "bypassed":
+			return true;
+		case "blocked":
+			return false;
+		case "unhandled":
+			if (response != null) {
+				await ctx.reply(typeof response === "function" ? response(ctx, missing) : response);
+			}
+			return false;
 	}
-	return false;
 }
