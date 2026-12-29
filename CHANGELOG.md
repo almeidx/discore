@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.2-alpha.4] - 2026-12-29
+
+- refactor: make the missing permission outcome explicit (#170)
+- refactor: track the interaction response in one state (#172)
+- fix: wait for in-flight autocomplete responses before the error fallback (#171)
+- fix: run every after hook and report every error (#176)
+- fix: complete pending collector reads when onEnd throws (#175)
+- fix: run once event handlers only once across overlapping dispatches (#173)
+- deps: Update patch/minor dependencies (#168)
+- deps: Lock file maintenance (#169)
+- deps: Lock file maintenance (#167)
+- deps: Update patch/minor dependencies (#166)
+- deps: Update Node.js to v26.15.1 (#165)
+- deps: Lock file maintenance (#164)
+- deps: Update Node.js to v26.15.0 (#163)
+- deps: Update patch/minor dependencies (#162)
+- deps: Lock file maintenance (#161)
+- deps: Update Node.js to v26.14.0 (#160)
+- deps: Update patch/minor dependencies (#159)
+- chore(renovate): run on fridays and tidy config
+- deps: Lock file maintenance (#158)
+- deps: Update patch/minor dependencies (#157)
+- deps: Lock file maintenance (#156)
+- deps: Update patch/minor dependencies (#155)
+
 ## [0.0.2-alpha.3] - 2026-11-18
 
 - deps: Lock file maintenance (#153)
