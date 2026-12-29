@@ -16,24 +16,33 @@ export interface ComponentCollector extends AsyncIterableIterator<ComponentInter
 
 type Result = IteratorResult<ComponentInteractionContext>;
 
+/** `waiting` always has at least one consumer; `ended` keeps the items nobody has read yet. */
+type State =
+	| { status: "buffering"; items: ComponentInteractionContext[] }
+	| { status: "waiting"; consumers: ((result: Result) => void)[] }
+	| { status: "ended"; items: ComponentInteractionContext[] };
+
 export function collectComponents(
 	store: CollectorStore<ComponentInteractionContext>,
 	options: CollectComponentsOptions,
 ): ComponentCollector {
 	const collected: ComponentInteractionContext[] = [];
-	const buffer: ComponentInteractionContext[] = [];
-	const waiting: ((result: Result) => void)[] = [];
-	let stopped = false;
+	let state: State = { status: "buffering", items: [] };
 
 	function end(reason: EndReason): void {
-		if (stopped) return;
-		stopped = true;
+		if (state.status === "ended") return;
 		clearTimeout(timer);
 		store.unregister(collector);
-		options.onEnd?.(collected, reason);
-		for (const resolve of waiting.splice(0)) {
-			resolve({ value: undefined, done: true });
+		if (state.status === "waiting") {
+			const { consumers } = state;
+			state = { status: "ended", items: [] };
+			for (const resolve of consumers) {
+				resolve({ value: undefined, done: true });
+			}
+		} else {
+			state = { status: "ended", items: state.items };
 		}
+		options.onEnd?.(collected, reason);
 	}
 
 	const timer = setTimeout(() => end("timeout"), options.timeout);
@@ -43,11 +52,11 @@ export function collectComponents(
 		handle(ctx: ComponentInteractionContext) {
 			collected.push(ctx);
 
-			const resolve = waiting.shift();
-			if (resolve) {
-				resolve({ value: ctx, done: false });
+			if (state.status === "waiting") {
+				state.consumers.shift()!({ value: ctx, done: false });
+				if (state.consumers.length === 0) state = { status: "buffering", items: [] };
 			} else {
-				buffer.push(ctx);
+				state.items.push(ctx);
 			}
 
 			if (options.max !== undefined && collected.length >= options.max) {
@@ -64,14 +73,18 @@ export function collectComponents(
 		},
 
 		next(): Promise<Result> {
-			if (buffer.length > 0) {
-				return Promise.resolve({ value: buffer.shift()!, done: false });
+			if (state.status !== "waiting" && state.items.length > 0) {
+				return Promise.resolve({ value: state.items.shift()!, done: false });
 			}
-			if (stopped) {
+			if (state.status === "ended") {
 				return Promise.resolve({ value: undefined, done: true });
 			}
 			const { promise, resolve } = Promise.withResolvers<Result>();
-			waiting.push(resolve);
+			if (state.status === "waiting") {
+				state.consumers.push(resolve);
+			} else {
+				state = { status: "waiting", consumers: [resolve] };
+			}
 			return promise;
 		},
 

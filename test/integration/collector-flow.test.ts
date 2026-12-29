@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
 	CollectorTimeoutError,
 	defineButton,
@@ -251,6 +252,26 @@ describe("collectComponents", () => {
 		);
 	});
 
+	it("calls onEnd only once when ended repeatedly", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const onEnd = mock.fn<OnEnd>();
+		const { interact, result } = await collectFromCommand(async (ctx) => {
+			const collector = ctx.collectComponents({ filter: () => true, timeout: 1000, max: 1, onEnd });
+			await collector.next();
+			collector.stop();
+			await collector.return?.();
+		});
+
+		await interact(buttonInteraction("btn1"));
+		await result;
+		t.mock.timers.tick(1000);
+
+		assert.deepStrictEqual(
+			onEnd.mock.calls.map((call) => call.arguments[1]),
+			["max"],
+		);
+	});
+
 	it("resolves concurrent pending next calls in arrival order", async () => {
 		const { interact, result } = await collectFromCommand(async (ctx) => {
 			const collector = ctx.collectComponents({ filter: () => true, timeout: 5000 });
@@ -263,5 +284,74 @@ describe("collectComponents", () => {
 		await interact(buttonInteraction("btn2"));
 
 		assert.deepStrictEqual(await result, ["btn1", "btn2"]);
+	});
+
+	it("buffers components that arrive while the consumer handles an earlier one", async () => {
+		const resume = Promise.withResolvers<void>();
+		const { interact, result } = await collectFromCommand(async (ctx) => {
+			const ids: string[] = [];
+			for await (const component of ctx.collectComponents({ filter: () => true, timeout: 5000, max: 3 })) {
+				ids.push(component.customId);
+				await resume.promise;
+			}
+			return ids;
+		});
+
+		await interact(buttonInteraction("btn1"));
+		await interact(buttonInteraction("btn2"));
+		await interact(buttonInteraction("btn3"));
+		resume.resolve();
+
+		assert.deepStrictEqual(await result, ["btn1", "btn2", "btn3"]);
+	});
+
+	it("completes the remaining pending next calls when onEnd throws", async () => {
+		const failure = new Error("onEnd failed");
+		const { interact, result } = await collectFromCommand(async (ctx) => {
+			const collector = ctx.collectComponents({
+				filter: () => true,
+				timeout: 5000,
+				max: 1,
+				onEnd() {
+					throw failure;
+				},
+			});
+			const results = await Promise.all([collector.next(), collector.next(), collector.next()]);
+			return results.map((next) => (next.done ? "done" : next.value.customId));
+		});
+
+		await assert.rejects(interact(buttonInteraction("btn1")), failure);
+
+		const outcome = await Promise.race([result, setImmediate("next() never settled")]);
+		assert.deepStrictEqual(outcome, ["btn1", "done", "done"]);
+	});
+
+	it("still yields a component whose filter stopped the collector before accepting it", async () => {
+		const onEnd = mock.fn<OnEnd>();
+		const startIterating = Promise.withResolvers<void>();
+		const { interact, result } = await collectFromCommand(async (ctx) => {
+			const collector = ctx.collectComponents({
+				filter(component) {
+					if (component.customId === "last") collector.stop();
+					return true;
+				},
+				timeout: 5000,
+				onEnd,
+			});
+			await startIterating.promise;
+			const ids: string[] = [];
+			for await (const component of collector) ids.push(component.customId);
+			return ids;
+		});
+
+		await interact(buttonInteraction("btn1"));
+		await interact(buttonInteraction("last"));
+		startIterating.resolve();
+
+		assert.deepStrictEqual(await result, ["btn1", "last"]);
+		assert.deepStrictEqual(
+			onEnd.mock.calls.map((call) => call.arguments[1]),
+			["manual"],
+		);
 	});
 });
