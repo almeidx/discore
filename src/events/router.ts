@@ -39,7 +39,8 @@ export function createEventRouter(config: { bot: Bot; hooks: GlobalHooks }): Eve
 			const errors: unknown[] = [];
 
 			for (const def of registered) {
-				if (def.once) remove(def);
+				// Since the snapshot, an overlapping dispatch or removeEvent() may have taken this registration.
+				if (def.once && !remove(def)) continue;
 
 				const ctx = createEventContext(bot, data, shardId);
 				try {

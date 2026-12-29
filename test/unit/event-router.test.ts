@@ -111,6 +111,71 @@ describe("event dispatch", () => {
 		assert.strictEqual(handler.mock.callCount(), 1);
 	});
 
+	it("runs a once handler only once across overlapping dispatches", { timeout: 1000 }, async () => {
+		const bothEntered = Promise.withResolvers<void>();
+		let entered = 0;
+		const earlier = () => {
+			entered++;
+			if (entered === 2) bothEntered.resolve();
+			return bothEntered.promise;
+		};
+		const once = mock.fn();
+		const { dispatch } = createTestBot({
+			events: [
+				defineEvent({ event: GatewayDispatchEvents.MessageCreate, priority: 0, handler: earlier }),
+				defineEvent({ event: GatewayDispatchEvents.MessageCreate, priority: 1, once: true, handler: once }),
+			],
+		});
+
+		await Promise.all([
+			dispatch(GatewayDispatchEvents.MessageCreate, {}),
+			dispatch(GatewayDispatchEvents.MessageCreate, {}),
+		]);
+
+		assert.strictEqual(once.mock.callCount(), 1);
+	});
+
+	it("runs a once handler registered twice once per registration", async () => {
+		const handler = mock.fn();
+		const once = defineEvent({ event: GatewayDispatchEvents.MessageCreate, once: true, handler });
+		const { dispatch } = createTestBot({ events: [once, once] });
+
+		await dispatch(GatewayDispatchEvents.MessageCreate, {});
+		assert.strictEqual(handler.mock.callCount(), 2);
+
+		await dispatch(GatewayDispatchEvents.MessageCreate, {});
+		assert.strictEqual(handler.mock.callCount(), 2);
+	});
+
+	it("skips a once handler, but not a regular one, removed earlier in the same dispatch", async () => {
+		const onceHandler = mock.fn();
+		const regularHandler = mock.fn();
+		const once = defineEvent({
+			event: GatewayDispatchEvents.MessageCreate,
+			priority: 1,
+			once: true,
+			handler: onceHandler,
+		});
+		const regular = defineEvent({
+			event: GatewayDispatchEvents.MessageCreate,
+			priority: 1,
+			handler: regularHandler,
+		});
+		const remover = defineEvent({
+			event: GatewayDispatchEvents.MessageCreate,
+			handler: ({ bot }) => {
+				bot.removeEvent(once);
+				bot.removeEvent(regular);
+			},
+		});
+		const { dispatch } = createTestBot({ events: [remover, once, regular] });
+
+		await dispatch(GatewayDispatchEvents.MessageCreate, {});
+
+		assert.strictEqual(onceHandler.mock.callCount(), 0);
+		assert.strictEqual(regularHandler.mock.callCount(), 1);
+	});
+
 	it("rethrows a handler error when no error hook handles it", async () => {
 		const { dispatch } = createTestBot({
 			events: [defineEvent({ event: GatewayDispatchEvents.MessageCreate, handler: thrower("boom") })],
