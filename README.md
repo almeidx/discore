@@ -46,15 +46,13 @@ const ping = defineCommand({
 });
 
 const rest = new REST().setToken(token);
-const gateway = new WebSocketManager({
-	token,
-	intents: GatewayIntentBits.Guilds,
-	fetchGatewayInformation: () => rest.get(Routes.gatewayBot()) as Promise<RESTGetAPIGatewayBotResult>,
-});
+const gateway = new WebSocketManager({ token, intents: GatewayIntentBits.Guilds });
 
 const bot = createBot({ rest, gateway, commands: [ping] });
 await publishCommands({ api: bot.api, applicationId: process.env.DISCORD_APP_ID!, commands: [ping] });
-await gateway.connect();
+await gateway.connect({
+	gatewayInformation: (await rest.get(Routes.gatewayBot())) as RESTGetAPIGatewayBotResult,
+});
 ```
 
 ## Interaction callback responses
