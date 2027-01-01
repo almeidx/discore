@@ -20,8 +20,10 @@ A lightweight, functional Discord bot framework built on [`@discordjs/core`](htt
 ## Install
 
 ```sh
-npm install @almeidx/discore @discordjs/collection @discordjs/core @discordjs/rest @discordjs/ws discord-api-types
+npm install @almeidx/discore @discordjs/collection@dev @discordjs/core@dev @discordjs/rest@dev @discordjs/ws@dev discord-api-types
 ```
+
+Keep the `@dev` tags: without them, package managers install a version of the `@discordjs` packages that Discore doesn't support.
 
 ## Quick start
 
