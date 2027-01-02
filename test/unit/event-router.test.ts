@@ -52,33 +52,44 @@ describe("event dispatch", () => {
 		assert.deepStrictEqual(order, ["-1", "default", "5", "10"]);
 	});
 
-	it("awaits each handler before starting the next", async () => {
+	it("starts every handler of an event before those of the next event", async () => {
 		const order: string[] = [];
+		const record = (label: string) => async () => {
+			order.push(label);
+		};
 		const { dispatch } = createTestBot({
 			events: [
-				defineEvent({
-					event: GatewayDispatchEvents.MessageCreate,
-					priority: 0,
-					handler: async () => {
-						const { promise, resolve } = Promise.withResolvers<void>();
-						setImmediate(resolve);
-						await promise;
-						order.push("first");
-					},
-				}),
-				defineEvent({
-					event: GatewayDispatchEvents.MessageCreate,
-					priority: 1,
-					handler: () => {
-						order.push("second");
-					},
-				}),
+				defineEvent({ event: GatewayDispatchEvents.GuildCreate, handler: record("create 1") }),
+				defineEvent({ event: GatewayDispatchEvents.GuildCreate, handler: record("create 2") }),
+				defineEvent({ event: GatewayDispatchEvents.GuildRoleUpdate, handler: record("role update") }),
 			],
 		});
 
-		await dispatch(GatewayDispatchEvents.MessageCreate, {});
+		await Promise.all([
+			dispatch(GatewayDispatchEvents.GuildCreate, {}),
+			dispatch(GatewayDispatchEvents.GuildRoleUpdate, {}),
+		]);
 
-		assert.deepStrictEqual(order, ["first", "second"]);
+		assert.deepStrictEqual(order, ["create 1", "create 2", "role update"]);
+	});
+
+	it("does not settle the dispatch before every handler has", async () => {
+		const { promise: slow, resolve: finish } = Promise.withResolvers<void>();
+		const settled = mock.fn();
+		const { dispatch } = createTestBot({
+			events: [
+				defineEvent({ event: GatewayDispatchEvents.MessageCreate, handler: () => slow }),
+				defineEvent({ event: GatewayDispatchEvents.MessageCreate, handler: thrower("boom") }),
+			],
+		});
+
+		const dispatched = assert.rejects(dispatch(GatewayDispatchEvents.MessageCreate, {}), { message: "boom" });
+		void dispatched.then(settled);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.strictEqual(settled.mock.callCount(), 0);
+
+		finish();
+		await dispatched;
 	});
 
 	it("runs once handlers on the first dispatch only", async () => {
@@ -197,6 +208,7 @@ describe("event dispatch", () => {
 		assert.strictEqual(onEventError.mock.callCount(), 1);
 		const [ctx, error] = onEventError.mock.calls[0]!.arguments;
 		assert.strictEqual(ctx.event, payload);
+		assert.strictEqual(ctx.eventName, GatewayDispatchEvents.MessageCreate);
 		assert.strictEqual(ctx.shardId, 2);
 		assert.ok(error instanceof Error);
 		assert.strictEqual(error.message, "boom");

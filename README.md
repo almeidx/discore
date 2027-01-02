@@ -133,6 +133,14 @@ const bot = createBot({
 });
 ```
 
+## Events
+
+All handlers of an event start in the same tick, ordered by `priority`, and do not wait for each other. A handler therefore never starts after one of a newer event. Put work that has to happen in sequence into one handler.
+
+`InteractionCreate` event handlers and the handler of the interaction itself do not wait for each other either.
+
+The `onEventError` hook receives handler errors from every event; `ctx.eventName` says which one failed.
+
 ## Typed options
 
 ```ts

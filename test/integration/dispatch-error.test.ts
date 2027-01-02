@@ -5,7 +5,7 @@ import { defineCommand, defineEvent } from "../../src/index.ts";
 import { chatInputInteraction } from "../fixtures/interactions.ts";
 import { createTestBot } from "../fixtures/test-bot.ts";
 
-function createBotWith(commandHandler: () => void, eventHandler: () => void) {
+function createBotWith(commandHandler: () => void | Promise<void>, eventHandler: () => void) {
 	return createTestBot({
 		commands: [defineCommand({ data: { name: "test", description: "d" }, handler: commandHandler })],
 		events: [defineEvent({ event: GatewayDispatchEvents.InteractionCreate, handler: eventHandler })],
@@ -71,19 +71,10 @@ describe("dispatch errors", () => {
 		assert.strictEqual(api.interactions.reply.mock.callCount(), 1);
 	});
 
-	it("runs the interaction handler before event handlers", async () => {
-		const order: string[] = [];
-		const { interact } = createBotWith(
-			() => {
-				order.push("interaction");
-			},
-			() => {
-				order.push("event");
-			},
-		);
+	it("does not hold back event handlers until the interaction handler settles", { timeout: 1000 }, async () => {
+		const { promise: eventRan, resolve } = Promise.withResolvers<void>();
+		const { interact } = createBotWith(() => eventRan, resolve);
 
 		await interact(chatInputInteraction("test"));
-
-		assert.deepStrictEqual(order, ["interaction", "event"]);
 	});
 });

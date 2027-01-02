@@ -36,25 +36,25 @@ export function createEventRouter(config: { bot: Bot; hooks: GlobalHooks }): Eve
 			const registered = handlers.get(event)?.slice();
 			if (!registered) return;
 
-			const errors: unknown[] = [];
+			const run = async (def: EventDefinition): Promise<unknown[]> => {
+				const errors: unknown[] = [];
 
-			for (const def of registered) {
-				// Since the snapshot, an overlapping dispatch or removeEvent() may have taken this registration.
-				if (def.once && !remove(def)) continue;
+				// Since the snapshot, an earlier handler may have taken this registration with removeEvent() or a nested dispatch.
+				if (def.once && !remove(def)) return errors;
 
-				const ctx = createEventContext(bot, data, shardId);
+				const ctx = createEventContext(bot, event, data, shardId);
 				try {
 					await def.handler(ctx);
 				} catch (error) {
 					try {
-						if (def.hooks?.onError && (await def.hooks.onError(ctx, error)) === false) continue;
+						if (def.hooks?.onError && (await def.hooks.onError(ctx, error)) === false) return errors;
 					} catch (hookError) {
 						errors.push(hookError);
 					}
 
 					if (!hooks.onEventError) {
 						errors.push(error);
-						continue;
+						return errors;
 					}
 					try {
 						await hooks.onEventError(ctx, error);
@@ -62,8 +62,12 @@ export function createEventRouter(config: { bot: Bot; hooks: GlobalHooks }): Eve
 						errors.push(hookError);
 					}
 				}
-			}
 
+				return errors;
+			};
+
+			// All of them start before anything is awaited, so none can run after a handler of a newer dispatch.
+			const errors = (await Promise.all(registered.map(run))).flat();
 			throwCollected(errors, "Multiple event handlers failed");
 		},
 	};
