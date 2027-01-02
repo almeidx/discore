@@ -40,6 +40,36 @@ describe("requiredBotPermissions", () => {
 		assert.strictEqual(api.interactions.reply.mock.callCount(), 0);
 	});
 
+	it("checks the permissions after beforeInteraction and before beforeCommand", async () => {
+		const order: string[] = [];
+		const record = (name: string) => () => void order.push(name);
+		const { handler, interact } = banCommand({
+			hooks: {
+				beforeInteraction: record("beforeInteraction"),
+				onMissingBotPermissions: record("onMissingBotPermissions"),
+				beforeCommand: record("beforeCommand"),
+				afterInteraction: record("afterInteraction"),
+			},
+		});
+
+		await interact(invocation("0"));
+
+		assert.deepStrictEqual(order, ["beforeInteraction", "onMissingBotPermissions", "afterInteraction"]);
+		assert.strictEqual(handler.mock.callCount(), 0);
+	});
+
+	it("does not respond about missing permissions when beforeInteraction cancels", async () => {
+		const { handler, api, interact } = banCommand({
+			hooks: { beforeInteraction: () => false },
+			missingPermissionsResponse: { content: "Missing permissions" },
+		});
+
+		await interact(invocation("0"));
+
+		assert.strictEqual(handler.mock.callCount(), 0);
+		assert.strictEqual(api.interactions.reply.mock.callCount(), 0);
+	});
+
 	it("runs the command when the bot has the permissions", async () => {
 		const { handler, interact } = banCommand();
 

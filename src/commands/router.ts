@@ -61,18 +61,30 @@ export function createCommandRouter(config: {
 	): Promise<void> {
 		const required = (group?.requiredBotPermissions ?? 0n) | (def.requiredBotPermissions ?? 0n);
 		const permissionHooks = [hooks, group?.hooks, def.hooks];
-		if (!(await hasRequiredBotPermissions(ctx, required, permissionHooks, missingPermissionsResponse))) return;
 
 		await runInteraction(
 			ctx,
 			hooks,
 			[
+				required
+					? { before: () => hasRequiredBotPermissions(ctx, required, permissionHooks, missingPermissionsResponse) }
+					: undefined,
 				{ before: hooks.beforeCommand, after: hooks.afterCommand },
 				...[group?.hooks, def.hooks].map(
 					(layer) => layer && { before: layer.beforeCommand, after: layer.afterCommand, onError: layer.onError },
 				),
 			],
 			() => def.handler(ctx),
+			(error) => sendErrorResponse(errorResponse, ctx, error),
+		);
+	}
+
+	async function runUnknown(ctx: AnyCommandContext): Promise<void> {
+		await runInteraction(
+			ctx,
+			hooks,
+			[],
+			() => hooks.onUnknownCommand?.(ctx),
 			(error) => sendErrorResponse(errorResponse, ctx, error),
 		);
 	}
@@ -84,10 +96,10 @@ export function createCommandRouter(config: {
 		const def = group
 			? findSubcommand(group, path.subcommandGroup, path.subcommand)
 			: registries[DefinitionType.Command].get(name);
-		if (!def) return;
+		if (!def && !hooks.onUnknownCommand) return;
 
 		const ctx = createCommandContext(bot, interaction, resolveOptions(path.options, resolved), collectors);
-		await run(ctx, def, group);
+		await (def ? run(ctx, def, group) : runUnknown(ctx));
 	}
 
 	return {
@@ -110,15 +122,19 @@ export function createCommandRouter(config: {
 					return handleChatInput(interaction as APIChatInputApplicationCommandInteraction);
 				case ApplicationCommandType.User: {
 					const def = registries[DefinitionType.UserCommand].get(interaction.data.name);
-					if (!def) return;
-					const userInteraction = interaction as APIUserApplicationCommandInteraction;
-					return run(createUserCommandContext(bot, userInteraction, collectors), def);
+					if (!def && !hooks.onUnknownCommand) return;
+					const ctx = createUserCommandContext(bot, interaction as APIUserApplicationCommandInteraction, collectors);
+					return def ? run(ctx, def) : runUnknown(ctx);
 				}
 				case ApplicationCommandType.Message: {
 					const def = registries[DefinitionType.MessageCommand].get(interaction.data.name);
-					if (!def) return;
-					const messageInteraction = interaction as APIMessageApplicationCommandInteraction;
-					return run(createMessageCommandContext(bot, messageInteraction, collectors), def);
+					if (!def && !hooks.onUnknownCommand) return;
+					const ctx = createMessageCommandContext(
+						bot,
+						interaction as APIMessageApplicationCommandInteraction,
+						collectors,
+					);
+					return def ? run(ctx, def) : runUnknown(ctx);
 				}
 			}
 		},
