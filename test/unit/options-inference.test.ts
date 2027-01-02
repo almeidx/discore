@@ -1,6 +1,7 @@
 // Compile-time checks of `ctx.options` inference; CI typechecks test/. Nothing here runs a handler.
 import {
 	ApplicationCommandOptionType,
+	type APIApplicationCommandOptionChoice,
 	type APIAttachment,
 	type APIInteractionDataResolvedChannel,
 	type APIRole,
@@ -65,6 +66,61 @@ defineCommand({
 		void ctx.options.missing;
 	},
 });
+
+declare const dynamicChoices: APIApplicationCommandOptionChoice<string>[];
+
+defineCommand({
+	data: {
+		name: "choices",
+		description: "d",
+		options: [
+			{
+				name: "users",
+				type: ApplicationCommandOptionType.String,
+				description: "d",
+				choices: [
+					{ name: "Members", value: "members" },
+					{ name: "Everyone", value: "everyone" },
+				],
+			},
+			{
+				name: "days",
+				type: ApplicationCommandOptionType.Integer,
+				description: "d",
+				required: true,
+				choices: [
+					{ name: "One", value: 1 },
+					{ name: "Seven", value: 7 },
+				],
+			},
+			{ name: "empty", type: ApplicationCommandOptionType.String, description: "d", required: true, choices: [] },
+		],
+	},
+	handler: (ctx) => {
+		const inferred: Equal<
+			typeof ctx.options,
+			{ users: "members" | "everyone" | undefined; days: 1 | 7; empty: string }
+		> = true;
+		void inferred;
+	},
+});
+
+// Only typechecked: `dynamicChoices` does not exist at run time.
+function assertDynamicChoices(): void {
+	defineCommand({
+		data: {
+			name: "dynamic",
+			description: "d",
+			options: [{ name: "tag", type: ApplicationCommandOptionType.String, description: "d", choices: dynamicChoices }],
+		},
+		handler: (ctx) => {
+			const inferred: Equal<typeof ctx.options, { tag: string | undefined }> = true;
+			void inferred;
+		},
+	});
+}
+
+void assertDynamicChoices;
 
 defineCommand({
 	data: { name: "none", description: "d" },

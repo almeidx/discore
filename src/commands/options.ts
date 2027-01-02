@@ -30,14 +30,19 @@ export interface OptionTypeMap {
 	[ApplicationCommandOptionType.Attachment]: APIAttachment;
 }
 
+/** The values of an option's `choices`, which are the only ones Discord accepts, or else every value of its type. */
+type InferOptionValue<T extends APIApplicationCommandBasicOption> = T extends {
+	choices: readonly { value: infer TValue extends OptionTypeMap[T["type"]] }[];
+}
+	? TValue
+	: OptionTypeMap[T["type"]];
+
 /**
  * Infers a typed options record from a tuple of {@link APIApplicationCommandBasicOption}.
- * Required options are non-nullable; optional ones include `| undefined`.
+ * Required options are non-nullable; optional ones include `| undefined`. Options with `choices` are a union of their values.
  */
 export type InferOptions<T extends readonly APIApplicationCommandBasicOption[]> = {
-	[K in T[number] as K["name"]]: K["required"] extends true
-		? OptionTypeMap[K["type"]]
-		: OptionTypeMap[K["type"]] | undefined;
+	[K in T[number] as K["name"]]: K["required"] extends true ? InferOptionValue<K> : InferOptionValue<K> | undefined;
 };
 
 export interface CommandPath<TType extends InteractionType> {
