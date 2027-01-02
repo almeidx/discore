@@ -1,13 +1,6 @@
 import { REST } from "@discordjs/rest";
 import { WebSocketManager } from "@discordjs/ws";
-import {
-	GatewayDispatchEvents,
-	GatewayIntentBits,
-	MessageFlags,
-	PermissionFlagsBits,
-	Routes,
-	type RESTGetAPIGatewayBotResult,
-} from "discord-api-types/v10";
+import { GatewayDispatchEvents, GatewayIntentBits, MessageFlags, PermissionFlagsBits } from "discord-api-types/v10";
 import { createBot, defineCommand, defineEvent, publishCommands } from "../src/index.ts";
 
 const token = process.env.DISCORD_TOKEN!;
@@ -65,6 +58,4 @@ const bot = createBot({
 });
 
 await publishCommands({ api: bot.api, applicationId: process.env.DISCORD_APP_ID!, commands: [ban, manage] });
-await gateway.connect({
-	gatewayInformation: (await rest.get(Routes.gatewayBot())) as RESTGetAPIGatewayBotResult,
-});
+await gateway.connect({ gatewayInformation: await bot.api.gateway.getBot() });

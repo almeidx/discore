@@ -20,7 +20,7 @@ A lightweight, functional Discord bot framework built on [`@discordjs/core`](htt
 ## Install
 
 ```sh
-npm install @almeidx/discore @discordjs/collection @discordjs/core @discordjs/rest @discordjs/ws discord-api-types
+npm install @almeidx/discore @discordjs/collection@dev @discordjs/core@dev @discordjs/rest@dev @discordjs/ws@dev discord-api-types
 ```
 
 ## Quick start
@@ -29,7 +29,7 @@ npm install @almeidx/discore @discordjs/collection @discordjs/core @discordjs/re
 import { createBot, defineCommand, publishCommands } from "@almeidx/discore";
 import { REST } from "@discordjs/rest";
 import { WebSocketManager } from "@discordjs/ws";
-import { GatewayIntentBits, Routes, type RESTGetAPIGatewayBotResult } from "discord-api-types/v10";
+import { GatewayIntentBits } from "discord-api-types/v10";
 
 const token = process.env.DISCORD_TOKEN!;
 
@@ -44,15 +44,11 @@ const ping = defineCommand({
 });
 
 const rest = new REST().setToken(token);
-const gateway = new WebSocketManager({
-	token,
-	intents: GatewayIntentBits.Guilds,
-	fetchGatewayInformation: () => rest.get(Routes.gatewayBot()) as Promise<RESTGetAPIGatewayBotResult>,
-});
+const gateway = new WebSocketManager({ token, intents: GatewayIntentBits.Guilds });
 
 const bot = createBot({ rest, gateway, commands: [ping] });
 await publishCommands({ api: bot.api, applicationId: process.env.DISCORD_APP_ID!, commands: [ping] });
-await gateway.connect();
+await gateway.connect({ gatewayInformation: await bot.api.gateway.getBot() });
 ```
 
 ## Interaction callback responses

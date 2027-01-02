@@ -5,9 +5,7 @@ import {
 	ComponentType,
 	GatewayDispatchEvents,
 	GatewayIntentBits,
-	Routes,
 	TextInputStyle,
-	type RESTGetAPIGatewayBotResult,
 } from "discord-api-types/v10";
 import {
 	createBot,
@@ -150,6 +148,4 @@ await publishCommands({
 });
 
 console.log("Connecting to gateway...");
-await gateway.connect({
-	gatewayInformation: (await rest.get(Routes.gatewayBot())) as RESTGetAPIGatewayBotResult,
-});
+await gateway.connect({ gatewayInformation: await bot.api.gateway.getBot() });
