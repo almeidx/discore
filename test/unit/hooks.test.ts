@@ -17,11 +17,11 @@ type Layer = "global" | "group" | "command";
 /** What a layer's hooks return, or throw when given an `Error`. */
 interface LayerResults {
 	before?: false | Error;
-	onError?: false | Error;
+	onError?: false | "respond" | Error;
 	after?: Error;
 }
 
-function returnOrThrow(result: false | Error | undefined): false | undefined {
+function returnOrThrow<T>(result: T | Error): T {
 	if (result instanceof Error) throw result;
 	return result;
 }
@@ -368,6 +368,25 @@ describe("command hooks", () => {
 				"afterInteraction",
 			]);
 			assert.strictEqual(api.interactions.reply.mock.callCount(), 0);
+		});
+
+		it(`${suppressing} onError returning "respond" stops later onError hooks and the rethrow, but not the error response`, async () => {
+			const { order, run } = createLayeredBot({
+				handlerError: new Error("boom"),
+				results: { [suppressing]: { onError: "respond" } },
+			});
+
+			await run();
+
+			const onErrors = ["command onError", "group onError", "global onError"];
+			assert.deepStrictEqual(order.slice(order.indexOf("handler") + 1), [
+				...onErrors.slice(0, onErrors.indexOf(`${suppressing} onError`) + 1),
+				"error response",
+				"command after",
+				"group after",
+				"global after",
+				"afterInteraction",
+			]);
 		});
 	}
 });

@@ -90,9 +90,33 @@ await bot.api.applicationCommands.bulkOverwriteGlobalCommands(applicationId, bod
 
 ## Error handling
 
-Handler errors are surfaced by default. Discore sends the configured error response, or empty autocomplete choices for autocomplete handlers, then rethrows the original error. Return `false` from an `onError` hook only when the hook has handled the error and should suppress both the fallback response and the rethrow. If an `afterCommand` or `afterInteraction` hook throws, the remaining ones still run; when that leaves several errors, the rejection is an `AggregateError` with the rethrown error first, if any, then those of the hooks.
+Handler errors are surfaced by default. Discore sends the configured error response, or empty autocomplete choices for autocomplete handlers, then rethrows the original error. An `onError` hook can change that with its result:
 
-The rethrown error rejects the gateway dispatch listener. By default that becomes an unhandled promise rejection, which terminates a Node.js process -- register an `onError` hook that returns `false`, a `process.on("unhandledRejection")` handler, or enable `captureRejections` on the `WebSocketManager` and listen to its `error` event if you want the bot to keep running. An error thrown by one handler no longer prevents other handlers (such as `defineEvent` handlers for the same gateway payload) from running; when several handlers fail on one payload, the rejection is an `AggregateError`.
+| Result      | Error response                          | Rethrow |
+| ----------- | --------------------------------------- | ------- |
+| none        | sent                                    | yes     |
+| `"respond"` | sent                                    | no      |
+| `false`     | not sent, the hook has responded itself | no      |
+
+For example, this logs every error once, tells the user, and keeps the bot running:
+
+```ts
+const bot = createBot({
+	rest,
+	gateway,
+	commands,
+	hooks: {
+		onError(_ctx, error) {
+			console.error(error);
+			return "respond";
+		},
+	},
+});
+```
+
+If an `afterCommand` or `afterInteraction` hook throws, the remaining ones still run; when that leaves several errors, the rejection is an `AggregateError` with the rethrown error first, if any, then those of the hooks.
+
+The rethrown error rejects the gateway dispatch listener. By default that becomes an unhandled promise rejection, which terminates a Node.js process -- register an `onError` hook that returns `"respond"` or `false`, a `process.on("unhandledRejection")` handler, or enable `captureRejections` on the `WebSocketManager` and listen to its `error` event if you want the bot to keep running. An error thrown by one handler no longer prevents other handlers (such as `defineEvent` handlers for the same gateway payload) from running; when several handlers fail on one payload, the rejection is an `AggregateError`.
 
 ## Unknown commands
 

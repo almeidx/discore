@@ -8,6 +8,14 @@ import type { EventContext } from "./events/event.ts";
 
 export type MaybePromise<T> = Promise<T> | T;
 
+/**
+ * What an `onError` hook of an interaction does about the error. Without a result, the next hook runs, and after the
+ * last one, the error response is sent and the error is rethrown.
+ * - `false`: the hook has responded itself. Nothing else happens.
+ * - `"respond"`: the error response is sent, but the error is not rethrown.
+ */
+export type InteractionErrorResult = boolean | "respond" | void;
+
 export type AnyInteractionContext =
 	| CommandContext
 	| ButtonContext
@@ -19,11 +27,15 @@ export type AnyInteractionContext =
 
 export type AnyCommandContext = CommandContext | UserCommandContext | MessageCommandContext;
 
-/**
- * Per-handler hooks for component, event, and autocomplete handlers.
- */
+/** Per-handler hooks for component and autocomplete handlers. */
 export interface HandlerHooks<TContext> {
-	/** Runs when the handler throws. Return `false` after handling the error to skip the default response and prevent rethrow. For events, returning false marks the error handled and skips the global onEventError hook and rethrow. */
+	/** Runs when the handler throws. See {@link InteractionErrorResult} for what it can return. */
+	onError?: (ctx: TContext, error: unknown) => MaybePromise<InteractionErrorResult>;
+}
+
+/** Per-handler hooks for event handlers. */
+export interface EventHooks<TContext> {
+	/** Runs when the handler throws. Return `false` after handling the error to skip the global `onEventError` hook and the rethrow. */
 	onError?: (ctx: TContext, error: unknown) => MaybePromise<boolean | void>;
 }
 
@@ -37,8 +49,8 @@ export interface CommandHooks {
 	beforeCommand?: (ctx: AnyCommandContext) => MaybePromise<boolean | void>;
 	/** Runs after the handler completes (even if it threw). */
 	afterCommand?: (ctx: AnyCommandContext) => MaybePromise<void>;
-	/** Runs when the handler throws. Return `false` after handling the error to skip the default response and prevent rethrow. */
-	onError?: (ctx: AnyCommandContext, error: unknown) => MaybePromise<boolean | void>;
+	/** Runs when the handler throws. See {@link InteractionErrorResult} for what it can return. */
+	onError?: (ctx: AnyCommandContext, error: unknown) => MaybePromise<InteractionErrorResult>;
 	/**
 	 * Runs when the bot is missing required permissions, after `beforeInteraction` and before every `beforeCommand`.
 	 * Missing-permission hooks run global first, then group, then command.
@@ -52,8 +64,8 @@ export interface CommandHooks {
  * For commands, these compose with command and group hooks.
  */
 export interface GlobalHooks extends CommandHooks {
-	/** Runs when an interaction handler throws. Return `false` after handling the error to skip the default response and prevent rethrow. */
-	onError?: (ctx: AnyInteractionContext, error: unknown) => MaybePromise<boolean | void>;
+	/** Runs when an interaction handler throws. See {@link InteractionErrorResult} for what it can return. */
+	onError?: (ctx: AnyInteractionContext, error: unknown) => MaybePromise<InteractionErrorResult>;
 	onEventError?: (ctx: EventContext, error: unknown) => MaybePromise<void>;
 	/**
 	 * Runs instead of a handler when no definition matches a command or subcommand, such as one that was removed but is

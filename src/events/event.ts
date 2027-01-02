@@ -2,7 +2,7 @@ import type { GatewayDispatchEvents, GatewayDispatchPayload } from "discord-api-
 import { createBaseContext, type BaseContext } from "../base-context.ts";
 import type { Bot } from "../bot.ts";
 import { DefinitionType } from "../definition-type.ts";
-import type { HandlerHooks } from "../hooks.ts";
+import type { EventHooks } from "../hooks.ts";
 
 export type GatewayEventData<E extends GatewayDispatchEvents> = Extract<GatewayDispatchPayload, { t: E }>["d"];
 
@@ -16,14 +16,14 @@ export interface EventDefinition {
 	event: GatewayDispatchEvents;
 	priority: number;
 	once?: boolean;
-	hooks?: HandlerHooks<EventContext>;
+	hooks?: EventHooks<EventContext>;
 	handler: (ctx: EventContext) => void | Promise<void>;
 }
 
 export interface DefineEventConfig<E extends GatewayDispatchEvents> extends Pick<EventDefinition, "once"> {
 	event: E;
 	priority?: number;
-	hooks?: HandlerHooks<EventContext<GatewayEventData<E>>>;
+	hooks?: EventHooks<EventContext<GatewayEventData<E>>>;
 	handler: (ctx: EventContext<GatewayEventData<E>>) => void | Promise<void>;
 }
 

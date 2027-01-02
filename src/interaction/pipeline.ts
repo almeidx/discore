@@ -1,6 +1,6 @@
 import type { CreateInteractionResponseOptions } from "@discordjs/core";
 import { MessageFlags } from "discord-api-types/v10";
-import type { AnyInteractionContext, GlobalHooks, MaybePromise } from "../hooks.ts";
+import type { AnyInteractionContext, GlobalHooks, InteractionErrorResult, MaybePromise } from "../hooks.ts";
 import { throwCollected } from "../throw-collected.ts";
 import type { InteractionContext } from "./context.ts";
 
@@ -29,16 +29,16 @@ export async function sendErrorResponse(
 export interface HookLayer<TContext> {
 	before?: ((ctx: TContext) => MaybePromise<boolean | void>) | undefined;
 	after?: ((ctx: TContext) => MaybePromise<void>) | undefined;
-	onError?: ((ctx: TContext, error: unknown) => MaybePromise<boolean | void>) | undefined;
+	onError?: ((ctx: TContext, error: unknown) => MaybePromise<InteractionErrorResult>) | undefined;
 }
 
 /**
  * Runs an interaction handler between the global interaction hooks.
  * `before` hooks run outermost first and cancel on `false`; `onError` hooks run innermost first, then the
  * global `onError`, and suppress the error on `false`; otherwise `respondToError` answers the user and the
- * error is rethrown. A throwing `after` hook does not stop the remaining ones. Errors are thrown once all
- * hooks have run, as an `AggregateError` when there are several: the rethrown error first, if any, then
- * those of the `after` hooks.
+ * error is rethrown, unless a hook returned `"respond"`. A throwing `after` hook does not stop the remaining
+ * ones. Errors are thrown once all hooks have run, as an `AggregateError` when there are several: the rethrown
+ * error first, if any, then those of the `after` hooks.
  */
 export async function runInteraction<TContext extends AnyInteractionContext>(
 	ctx: TContext,
@@ -61,16 +61,19 @@ export async function runInteraction<TContext extends AnyInteractionContext>(
 			handlerRan = true;
 			await handler();
 		} catch (error) {
-			for (const layer of innermostFirst) {
-				if (layer?.onError && (await layer.onError(ctx, error)) === false) return;
+			let result: InteractionErrorResult = undefined;
+			for (const layer of [...innermostFirst, hooks]) {
+				if (!layer?.onError) continue;
+				result = await layer.onError(ctx, error);
+				if (result === false) return;
+				if (result === "respond") break;
 			}
-			if (hooks.onError && (await hooks.onError(ctx, error)) === false) return;
 			try {
 				await respondToError(error);
 			} catch {
-				// the handler's error is what gets rethrown; a failed fallback response is secondary
+				// the handler's error is what gets rethrown or was handled; a failed fallback response is secondary
 			}
-			throw error;
+			if (result !== "respond") throw error;
 		}
 	} catch (error) {
 		errors.push(error);
