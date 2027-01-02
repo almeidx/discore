@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
 	ApplicationCommandOptionType,
 	GatewayDispatchEvents,
+	MessageFlags,
 	type APIInteraction,
 	type APIMessage,
 } from "discord-api-types/v10";
@@ -148,7 +149,7 @@ describe("interaction response state", () => {
 		assert.strictEqual(ctx.deferred, true);
 
 		await ctx.reply({ content: "during" });
-		assert.strictEqual(api.interactions.followUp.mock.callCount(), 1);
+		assert.strictEqual(api.interactions.editReply.mock.callCount(), 1);
 
 		request.reject(new Error("network"));
 		await assert.rejects(deferral, { message: "network" });
@@ -159,6 +160,85 @@ describe("interaction response state", () => {
 		assert.strictEqual(api.interactions.reply.mock.callCount(), 1);
 		assert.strictEqual(ctx.replied, true);
 		assert.strictEqual(ctx.deferred, false);
+	});
+
+	it("answers a deferral by editing the original response, then follows up", async () => {
+		const { ctx, api, interaction } = await commandContext();
+		await ctx.defer();
+
+		await ctx.reply({ content: "answer", flags: MessageFlags.Ephemeral | MessageFlags.SuppressEmbeds, tts: true });
+		await ctx.reply({ content: "more", flags: MessageFlags.Ephemeral });
+
+		const webhook = [interaction.application_id, interaction.token];
+		assert.deepStrictEqual(
+			api.interactions.editReply.mock.calls.map((call) => call.arguments),
+			[[...webhook, { content: "answer", flags: MessageFlags.SuppressEmbeds }]],
+		);
+		assert.deepStrictEqual(
+			api.interactions.followUp.mock.calls.map((call) => call.arguments),
+			[[...webhook, { content: "more", flags: MessageFlags.Ephemeral }]],
+		);
+		assert.strictEqual(ctx.replied, true);
+		assert.strictEqual(ctx.deferred, true);
+	});
+
+	it("drops flags that an edit cannot set when answering a deferral", async () => {
+		const { ctx, api } = await commandContext();
+		await ctx.defer();
+
+		await ctx.reply({ content: "answer", flags: MessageFlags.Ephemeral });
+
+		assert.deepStrictEqual(api.interactions.editReply.mock.calls[0]!.arguments[2], { content: "answer" });
+	});
+
+	for (const method of ["editReply", "followUp", "deleteReply"] as const) {
+		it(`does not overwrite the answer that ${method} gave to a deferral`, async () => {
+			const { ctx, api } = await commandContext();
+			await ctx.defer();
+			await ctx[method]({ content: "answer" });
+			const edits = api.interactions.editReply.mock.callCount();
+			const followUps = api.interactions.followUp.mock.callCount();
+
+			await ctx.reply({ content: "more" });
+
+			assert.strictEqual(api.interactions.editReply.mock.callCount(), edits);
+			assert.strictEqual(api.interactions.followUp.mock.callCount(), followUps + 1);
+		});
+	}
+
+	it("still answers the deferral with the next reply after an answer failed", async () => {
+		const { ctx, api } = await commandContext();
+		await ctx.defer();
+		api.interactions.editReply.mock.mockImplementationOnce(async () => {
+			throw new Error("network");
+		});
+
+		await assert.rejects(ctx.reply({ content: "a" }), { message: "network" });
+		await ctx.reply({ content: "b" });
+
+		assert.strictEqual(api.interactions.editReply.mock.callCount(), 2);
+		assert.strictEqual(api.interactions.followUp.mock.callCount(), 0);
+	});
+
+	it("holds back follow-ups while the answer to a deferral is in flight", async () => {
+		const { ctx, api } = await commandContext();
+		const request = Promise.withResolvers<undefined>();
+		api.interactions.editReply.mock.mockImplementationOnce(() => request.promise);
+		await ctx.defer();
+
+		const sent = Promise.all([
+			ctx.reply({ content: "a" }),
+			ctx.reply({ content: "b" }),
+			ctx.followUp({ content: "c" }),
+		]);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.strictEqual(api.interactions.editReply.mock.callCount(), 1);
+		assert.strictEqual(api.interactions.followUp.mock.callCount(), 0);
+
+		request.resolve(undefined);
+		await sent;
+		assert.strictEqual(api.interactions.editReply.mock.callCount(), 1);
+		assert.strictEqual(api.interactions.followUp.mock.callCount(), 2);
 	});
 
 	it("defer sends the deferral without options by default", async () => {
@@ -224,6 +304,11 @@ describe("interaction response state", () => {
 			interaction.id,
 			interaction.token,
 		]);
+
+		await ctx.reply({ content: "new message" });
+
+		assert.strictEqual(api.interactions.editReply.mock.callCount(), 0);
+		assert.strictEqual(api.interactions.followUp.mock.callCount(), 1);
 	});
 });
 

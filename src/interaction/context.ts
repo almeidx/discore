@@ -5,10 +5,11 @@ import type {
 	CreateModalResponseOptions,
 	EditInteractionResponseOptions,
 } from "@discordjs/core";
-import type {
-	APIInteraction,
-	APIMessage,
-	RESTPostAPIInteractionCallbackWithResponseResult,
+import {
+	MessageFlags,
+	type APIInteraction,
+	type APIMessage,
+	type RESTPostAPIInteractionCallbackWithResponseResult,
 } from "discord-api-types/v10";
 import { createBaseContext, type BaseContext } from "../base-context.ts";
 import type { Bot } from "../bot.ts";
@@ -19,6 +20,10 @@ export interface InteractionContext extends BaseContext {
 	interaction: APIInteraction;
 	replied: boolean;
 	deferred: boolean;
+	/**
+	 * Sends the initial response, or the answer to `defer()`, whose visibility it then keeps. Once the interaction has
+	 * been answered, sends a follow-up message.
+	 */
 	reply(data: CreateInteractionResponseOptions): Promise<void>;
 	defer(data: CreateInteractionDeferResponseOptions & { with_response: true }): Promise<InteractionCallbackResponse>;
 	defer(data?: CreateInteractionDeferResponseOptions & { with_response?: false }): Promise<undefined>;
@@ -30,7 +35,10 @@ export interface InteractionContext extends BaseContext {
 	showModal(data: CreateModalResponseOptions): Promise<void>;
 }
 
-type ResponseState = "unacknowledged" | "responded" | "deferred";
+/** `loading`: after `defer()`, until a message replaces the loading state. `deferred`: afterwards, or after `deferUpdate()`. */
+type ResponseState = "unacknowledged" | "responded" | "loading" | "deferred";
+
+const EDITABLE_FLAGS = MessageFlags.SuppressEmbeds | MessageFlags.IsComponentsV2;
 
 /**
  * Sends the interaction's initial response, entering `state` before the request is sent. Throws if
@@ -50,6 +58,8 @@ export interface ManagedInteractionContext {
 export function createInteractionContext(bot: Bot, interaction: APIInteraction): ManagedInteractionContext {
 	const { api } = bot;
 	let responseState: ResponseState = "unacknowledged";
+	/** Settles with the request that answers `defer()`, while it is in flight. Never rejects. */
+	let answering: Promise<void> | undefined;
 
 	const acknowledge: Acknowledge = async (method, state, send) => {
 		if (responseState !== "unacknowledged") {
@@ -64,13 +74,38 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 		}
 	};
 
+	/** Sends a request that replaces the loading state, if there is one. If it fails, the loading state is still there. */
+	async function answer<T>(send: () => Promise<T>): Promise<T> {
+		if (responseState !== "loading") return send();
+
+		responseState = "deferred";
+		const { promise, resolve } = Promise.withResolvers<void>();
+		answering = promise;
+		try {
+			return await send();
+		} catch (error) {
+			// A failed deferral may have reset the state in the meantime.
+			if (responseState === "deferred") responseState = "loading";
+			throw error;
+		} finally {
+			answering = undefined;
+			resolve();
+		}
+	}
+
+	async function followUp(data: CreateInteractionFollowUpResponseOptions): Promise<APIMessage> {
+		// Discord would let a follow-up that overtakes the answer take its place.
+		while (answering) await answering;
+		return answer(() => api.interactions.followUp(interaction.application_id, interaction.token, data));
+	}
+
 	async function defer(
 		data: CreateInteractionDeferResponseOptions & { with_response: true },
 	): Promise<InteractionCallbackResponse>;
 	async function defer(data?: CreateInteractionDeferResponseOptions & { with_response?: false }): Promise<undefined>;
 	async function defer(data?: CreateInteractionDeferResponseOptions): Promise<InteractionCallbackResponse | undefined>;
 	async function defer(data?: CreateInteractionDeferResponseOptions): Promise<InteractionCallbackResponse | undefined> {
-		return acknowledge("defer", "deferred", () => api.interactions.defer(interaction.id, interaction.token, data));
+		return acknowledge("defer", "loading", () => api.interactions.defer(interaction.id, interaction.token, data));
 	}
 
 	const context: InteractionContext = {
@@ -82,29 +117,39 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 		},
 
 		get deferred() {
-			return responseState === "deferred";
+			return responseState === "loading" || responseState === "deferred";
 		},
 
 		async reply(data: CreateInteractionResponseOptions): Promise<void> {
-			if (responseState !== "unacknowledged") {
-				await api.interactions.followUp(interaction.application_id, interaction.token, data);
-				return;
+			while (answering) await answering;
+			switch (responseState) {
+				case "unacknowledged":
+					await acknowledge("reply", "responded", () =>
+						api.interactions.reply(interaction.id, interaction.token, data),
+					);
+					break;
+				case "loading":
+					await answer(() =>
+						api.interactions.editReply(interaction.application_id, interaction.token, toEditOptions(data)),
+					);
+					break;
+				case "responded":
+				case "deferred":
+					await followUp(data);
+					break;
 			}
-			await acknowledge("reply", "responded", () => api.interactions.reply(interaction.id, interaction.token, data));
 		},
 
 		defer,
 
-		async followUp(data: CreateInteractionFollowUpResponseOptions): Promise<APIMessage> {
-			return api.interactions.followUp(interaction.application_id, interaction.token, data);
-		},
+		followUp,
 
 		async editReply(data: EditInteractionResponseOptions): Promise<APIMessage> {
-			return api.interactions.editReply(interaction.application_id, interaction.token, data);
+			return answer(() => api.interactions.editReply(interaction.application_id, interaction.token, data));
 		},
 
 		async deleteReply(): Promise<void> {
-			await api.interactions.deleteReply(interaction.application_id, interaction.token);
+			await answer(() => api.interactions.deleteReply(interaction.application_id, interaction.token));
 		},
 
 		async fetchReply(): Promise<APIMessage> {
@@ -119,4 +164,15 @@ export function createInteractionContext(bot: Bot, interaction: APIInteraction):
 	};
 
 	return { context, acknowledge };
+}
+
+/** Leaves out what only a new message can have. */
+function toEditOptions({
+	flags = 0,
+	tts: _tts,
+	with_response: _withResponse,
+	...data
+}: CreateInteractionResponseOptions): EditInteractionResponseOptions {
+	const editableFlags = flags & EDITABLE_FLAGS;
+	return editableFlags ? { ...data, flags: editableFlags } : data;
 }
