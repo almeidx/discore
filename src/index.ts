@@ -50,7 +50,7 @@ export type {
 } from "./autocomplete/autocomplete.ts";
 
 export { defineEvent } from "./events/event.ts";
-export type { EventContext, EventDefinition, GatewayEventData } from "./events/event.ts";
+export type { DefineEventConfig, EventContext, EventDefinition, GatewayEventData } from "./events/event.ts";
 
 export type { AwaitComponentOptions, AwaitModalOptions } from "./collectors/collectors.ts";
 export type { CollectComponentsOptions, ComponentCollector } from "./collectors/collect-components.ts";
