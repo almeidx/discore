@@ -40,7 +40,7 @@ export interface CommandHooks {
 	/** Runs when the handler throws. Return `false` after handling the error to skip the default response and prevent rethrow. */
 	onError?: (ctx: AnyCommandContext, error: unknown) => MaybePromise<boolean | void>;
 	/**
-	 * Runs when the bot is missing required permissions.
+	 * Runs when the bot is missing required permissions, after `beforeInteraction` and before every `beforeCommand`.
 	 * Missing-permission hooks run global first, then group, then command.
 	 * Return `true` to bypass the check and run the command anyway.
 	 */
@@ -55,6 +55,12 @@ export interface GlobalHooks extends CommandHooks {
 	/** Runs when an interaction handler throws. Return `false` after handling the error to skip the default response and prevent rethrow. */
 	onError?: (ctx: AnyInteractionContext, error: unknown) => MaybePromise<boolean | void>;
 	onEventError?: (ctx: EventContext, error: unknown) => MaybePromise<void>;
+	/**
+	 * Runs instead of a handler when no definition matches a command or subcommand, such as one that was removed but is
+	 * still published. `beforeInteraction`, `onError` and `afterInteraction` apply, the command hooks do not.
+	 * Without this hook, such interactions are ignored, and Discord shows that the application did not respond.
+	 */
+	onUnknownCommand?: (ctx: AnyCommandContext) => MaybePromise<void>;
 	/** Runs before any interaction handler (commands, components, modals, autocomplete). Return `false` to cancel. */
 	beforeInteraction?: (ctx: AnyInteractionContext) => MaybePromise<boolean | void>;
 	/** Runs after any interaction handler settles, including when it throws. */

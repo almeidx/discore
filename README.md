@@ -94,6 +94,21 @@ Handler errors are surfaced by default. Discore sends the configured error respo
 
 The rethrown error rejects the gateway dispatch listener. By default that becomes an unhandled promise rejection, which terminates a Node.js process -- register an `onError` hook that returns `false`, a `process.on("unhandledRejection")` handler, or enable `captureRejections` on the `WebSocketManager` and listen to its `error` event if you want the bot to keep running. An error thrown by one handler no longer prevents other handlers (such as `defineEvent` handlers for the same gateway payload) from running; when several handlers fail on one payload, the rejection is an `AggregateError`.
 
+## Unknown commands
+
+Discord can send a command that the bot no longer defines, for example while an updated command list spreads. Discore ignores these unless there is an `onUnknownCommand` hook:
+
+```ts
+const bot = createBot({
+	rest,
+	gateway,
+	commands,
+	hooks: {
+		onUnknownCommand: (ctx) => ctx.reply({ content: "Unknown command.", flags: MessageFlags.Ephemeral }),
+	},
+});
+```
+
 ## Typed options
 
 ```ts
