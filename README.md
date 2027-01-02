@@ -53,15 +53,18 @@ await gateway.connect({ gatewayInformation: await bot.api.gateway.getBot() });
 
 ## Interaction callback responses
 
-Pass `with_response: true` to `defer` when the handler needs Discord's interaction callback response. The
-returned resource can include the message created by the acknowledgement.
+Pass `with_response: true` to `defer` when the handler needs Discord's interaction callback response. It does not
+include the loading message, only its id. Use `ctx.fetchReply()` for the message itself.
 
 ```ts
 const response = await ctx.defer({ with_response: true });
-const message = response.resource?.message;
+const messageId = response.interaction.response_message_id;
 ```
 
 Without `with_response: true`, `defer` resolves to `undefined`.
+
+After `defer`, the first `reply` edits the loading message, which stays ephemeral or public as deferred. Later replies
+are follow-up messages.
 
 ## Bot access
 
