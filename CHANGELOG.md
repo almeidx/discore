@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.0.2-alpha.5] - 2027-01-02
+
+- feat(bot): add `client` and `publishCommands` (#182)
+- fix(interactions): answer `defer()` by editing the original response (#183)
+- feat(commands): infer option types from `choices` (#186)
+- fix(events): start every handler of an event in the same tick (#181)
+- feat(hooks): let `onError` send the error response without rethrowing (#184)
+- feat(commands): add `onUnknownCommand` and check permissions after `beforeInteraction` (#185)
+- docs: fix the install command and the quick start (#180)
+- deps: Lock file maintenance (#179)
+- deps: Update patch/minor dependencies (#178)
+
 ## [0.0.2-alpha.4] - 2026-12-29
 
 - refactor: make the missing permission outcome explicit (#170)
