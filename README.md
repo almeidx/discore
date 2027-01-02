@@ -159,6 +159,7 @@ const ban = defineCommand({
 	handler: async (ctx) => {
 		// ctx.options.user: { user, member } (required — always present)
 		// ctx.options.reason: string | undefined (optional)
+		// An option with `choices` is a union of their values.
 		await ctx.reply({ content: `Banned <@${ctx.options.user.user.id}>` });
 	},
 });
