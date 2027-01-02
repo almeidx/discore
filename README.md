@@ -79,6 +79,16 @@ const commands = ctx.bot.commands;
 
 The existing `ctx.api` and `ctx.gateway` properties remain available.
 
+`bot.client` is a `@discordjs/core` `Client` on the same gateway, for requests that go through it:
+
+```ts
+const { members } = await ctx.bot.client.requestGuildMembers({ guild_id: guildId, user_ids: userIds });
+```
+
+## Command publishing
+
+`bot.publishCommands(applicationId)` publishes every command of the bot globally. Pass `{ guildId }` to publish them to one guild instead.
+
 ## Mixed command publishing
 
 `commandToPayload` converts a Discore definition without publishing it. Use it when an application needs to

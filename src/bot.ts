@@ -1,10 +1,11 @@
 import { Collection } from "@discordjs/collection";
-import { API } from "@discordjs/core";
+import { API, Client } from "@discordjs/core";
 import type { REST } from "@discordjs/rest";
 import { WebSocketShardEvents, type WebSocketManager } from "@discordjs/ws";
 import {
 	GatewayDispatchEvents,
 	InteractionType,
+	type APIApplicationCommand,
 	type APIInteraction,
 	type GatewayDispatchPayload,
 } from "discord-api-types/v10";
@@ -15,6 +16,7 @@ import type { CommandDefinition } from "./commands/chat-input.ts";
 import type { CommandGroupDefinition } from "./commands/command-group.ts";
 import type { MessageCommandDefinition, UserCommandDefinition } from "./commands/context-menu.ts";
 import type { MissingPermissionsResponseOption } from "./commands/permissions.ts";
+import { publishCommands, type PublishCommandsOptions } from "./commands/publish.ts";
 import { createCommandRouter, type AnyCommandDefinition } from "./commands/router.ts";
 import { createComponentRouter, type ComponentDefinition } from "./components/router.ts";
 import { DefinitionType } from "./definition-type.ts";
@@ -40,6 +42,11 @@ export interface CreateBotOptions {
 
 export interface Bot {
 	api: API;
+	/**
+	 * A `@discordjs/core` client on the same gateway, for what has to go through it, such as `requestGuildMembers`.
+	 * Created on first use. `destroy()` does not detach it from the gateway.
+	 */
+	readonly client: Client;
 	gateway: WebSocketManager;
 	/** Average heartbeat latency across all shards in milliseconds, or `undefined` if no heartbeats have been received yet. */
 	readonly ping: number | undefined;
@@ -49,6 +56,11 @@ export interface Bot {
 	readonly messageCommands: Collection<string, MessageCommandDefinition>;
 	addCommand(cmd: AnyCommandDefinition): void;
 	removeCommand(name: string): boolean;
+	/** Overwrites the application's global commands, or those of a guild, with every command of the bot. */
+	publishCommands(
+		applicationId: string,
+		options?: Pick<PublishCommandsOptions, "guildId">,
+	): Promise<APIApplicationCommand[]>;
 	addEvent(event: EventDefinition): void;
 	removeEvent(event: EventDefinition): boolean;
 	addInteraction(interaction: InteractionDefinition): void;
@@ -61,12 +73,16 @@ export interface Bot {
  * Call this after defining your commands, events, and interactions.
  */
 export function createBot(options: CreateBotOptions): Bot {
-	const { gateway, errorResponse, missingPermissionsResponse } = options;
+	const { rest, gateway, errorResponse, missingPermissionsResponse } = options;
 	const hooks = options.hooks ?? {};
 	const pings = new Collection<number, number>();
+	let client: Client | undefined;
 
 	const bot: Bot = {
-		api: new API(options.rest),
+		api: new API(rest),
+		get client() {
+			return (client ??= new Client({ gateway, rest }));
+		},
 		gateway,
 		get ping() {
 			if (!pings.size) return undefined;
@@ -87,6 +103,18 @@ export function createBot(options: CreateBotOptions): Bot {
 
 		addCommand: (cmd) => commandRouter.add(cmd),
 		removeCommand: (name) => commandRouter.remove(name),
+		publishCommands: (applicationId, publishOptions) =>
+			publishCommands({
+				...publishOptions,
+				api: bot.api,
+				applicationId,
+				commands: [
+					...bot.commands.values(),
+					...bot.commandGroups.values(),
+					...bot.userCommands.values(),
+					...bot.messageCommands.values(),
+				],
+			}),
 		addEvent: (event) => eventRouter.add(event),
 		removeEvent: (event) => eventRouter.remove(event),
 
