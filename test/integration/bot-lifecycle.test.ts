@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import { WebSocketShardEvents } from "@discordjs/ws";
-import { ApplicationCommandOptionType, GatewayDispatchEvents } from "discord-api-types/v10";
 import {
+	ApplicationCommandOptionType,
+	GatewayDispatchEvents,
+	GatewayOpcodes,
+	type GatewayRequestGuildMembers,
+} from "discord-api-types/v10";
+import {
+	commandToPayload,
 	defineAutocomplete,
 	defineButton,
 	defineCommand,
+	defineCommandGroup,
 	defineEvent,
 	defineMessageCommand,
 	defineUserCommand,
@@ -71,6 +78,50 @@ describe("bot lifecycle", () => {
 		assert.strictEqual(chatHandler.mock.callCount(), 1);
 		assert.strictEqual(userHandler.mock.callCount(), 1);
 		assert.strictEqual(messageHandler.mock.callCount(), 1);
+	});
+
+	it("publishes commands of every kind, including those added after creation", async () => {
+		const handler = () => {};
+		const ping = defineCommand({ data: { name: "ping", description: "Ping" }, handler });
+		const group = defineCommandGroup({ data: { name: "mod", description: "Mod" }, subcommands: [ping] });
+		const inspectUser = defineUserCommand({ data: { name: "Inspect User" }, handler });
+		const inspectMessage = defineMessageCommand({ data: { name: "Inspect Message" }, handler });
+		const { api, bot } = createTestBot({ commands: [inspectMessage, inspectUser, group] });
+		bot.addCommand(ping);
+		const body = [ping, group, inspectUser, inspectMessage].map(commandToPayload);
+
+		await bot.publishCommands("app-id");
+		await bot.publishCommands("app-id", { guildId: "guild-id" });
+
+		const { bulkOverwriteGlobalCommands, bulkOverwriteGuildCommands } = api.applicationCommands;
+		assert.deepStrictEqual(
+			bulkOverwriteGlobalCommands.mock.calls.map((call) => call.arguments),
+			[["app-id", body]],
+		);
+		assert.deepStrictEqual(
+			bulkOverwriteGuildCommands.mock.calls.map((call) => call.arguments),
+			[["app-id", "guild-id", body]],
+		);
+	});
+
+	it("requests guild members through its client, which is only created on first use", async () => {
+		const { bot, gateway, dispatch } = createTestBot();
+		const members = [{ user: { id: "1" } }];
+		Object.assign(gateway, {
+			getShardCount: () => 1,
+			send(_shardId: number, { op, d }: GatewayRequestGuildMembers) {
+				assert.strictEqual(op, GatewayOpcodes.RequestGuildMembers);
+				const chunk = { guild_id: d.guild_id, nonce: d.nonce, members, chunk_index: 0, chunk_count: 1 };
+				setImmediate(() => void dispatch(GatewayDispatchEvents.GuildMembersChunk, chunk));
+			},
+		});
+		assert.strictEqual(gateway.listenerCount(WebSocketShardEvents.Dispatch), 1);
+
+		const result = await bot.client.requestGuildMembers({ guild_id: "2", user_ids: ["1"] });
+
+		assert.deepStrictEqual(result.members, members);
+		assert.strictEqual(bot.client, bot.client);
+		assert.strictEqual(gateway.listenerCount(WebSocketShardEvents.Dispatch), 2);
 	});
 
 	it("dispatches to events added after creation and stops after removal", async () => {
