@@ -131,22 +131,16 @@ export function createBot(options: CreateBotOptions): Bot {
 	}
 
 	async function dispatchListener(payload: GatewayDispatchPayload, shardId: number) {
-		const errors: unknown[] = [];
-
-		if (payload.t === GatewayDispatchEvents.InteractionCreate) {
-			try {
-				await handleInteraction(payload.d);
-			} catch (error) {
-				errors.push(error);
-			}
+		if (payload.t !== GatewayDispatchEvents.InteractionCreate) {
+			return eventRouter.dispatch(payload.t, payload.d, shardId);
 		}
 
-		try {
-			await eventRouter.dispatch(payload.t, payload.d, shardId);
-		} catch (error) {
-			errors.push(error);
-		}
-
+		// The event handlers do not wait for the interaction handler, which can take minutes with a collector.
+		const results = await Promise.allSettled([
+			handleInteraction(payload.d),
+			eventRouter.dispatch(payload.t, payload.d, shardId),
+		]);
+		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason as unknown);
 		throwCollected(errors, "Dispatch failed");
 	}
 

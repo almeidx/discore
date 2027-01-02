@@ -98,6 +98,14 @@ Handler errors are surfaced by default. Discore sends the configured error respo
 
 The rethrown error rejects the gateway dispatch listener. By default that becomes an unhandled promise rejection, which terminates a Node.js process -- register an `onError` hook that returns `false`, a `process.on("unhandledRejection")` handler, or enable `captureRejections` on the `WebSocketManager` and listen to its `error` event if you want the bot to keep running. An error thrown by one handler no longer prevents other handlers (such as `defineEvent` handlers for the same gateway payload) from running; when several handlers fail on one payload, the rejection is an `AggregateError`.
 
+## Events
+
+All handlers of an event start in the same tick, ordered by `priority`, and do not wait for each other. A handler therefore never starts after one of a newer event. Put work that has to happen in sequence into one handler.
+
+`InteractionCreate` event handlers and the handler of the interaction itself do not wait for each other either.
+
+The `onEventError` hook receives handler errors from every event; `ctx.eventName` says which one failed.
+
 ## Typed options
 
 ```ts
