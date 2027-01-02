@@ -1,5 +1,13 @@
 export { DefinitionType } from "./definition-type.ts";
-export type { HandlerHooks, CommandHooks, GlobalHooks, AnyInteractionContext, AnyCommandContext } from "./hooks.ts";
+export type {
+	HandlerHooks,
+	EventHooks,
+	CommandHooks,
+	GlobalHooks,
+	InteractionErrorResult,
+	AnyInteractionContext,
+	AnyCommandContext,
+} from "./hooks.ts";
 export type { BaseContext } from "./base-context.ts";
 export type { InteractionContext, InteractionCallbackResponse } from "./interaction/context.ts";
 export type { ErrorResponseOption } from "./interaction/pipeline.ts";

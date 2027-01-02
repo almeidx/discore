@@ -32,7 +32,7 @@ Code is grouped by feature: each kind's definition type, `defineX`, context type
 
 ### Interaction pipeline
 
-Hook layers are ordered outermost (global) to innermost (handler). `before` hooks run outer→inner and cancel on `false`; `onError` hooks run inner→outer and the first `false` suppresses the error; otherwise the fallback response is sent (failure ignored) and the error is rethrown. `after` hooks run inner→outer only if the handler started; one that throws does not stop the remaining ones or `afterInteraction`. Errors are thrown once all hooks have run, as an `AggregateError` when there are several: the rethrown error first, if any, then those of the `after` hooks.
+Hook layers are ordered outermost (global) to innermost (handler). `before` hooks run outer→inner and cancel on `false`; `onError` hooks run inner→outer and the first `false` suppresses the error, and the first `"respond"` only the rethrow; otherwise the fallback response is sent (failure ignored) and the error is rethrown. `after` hooks run inner→outer only if the handler started; one that throws does not stop the remaining ones or `afterInteraction`. Errors are thrown once all hooks have run, as an `AggregateError` when there are several: the rethrown error first, if any, then those of the `after` hooks.
 
 ### Type inference
 
